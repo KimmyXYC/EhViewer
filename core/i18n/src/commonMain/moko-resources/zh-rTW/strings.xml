@@ -27,6 +27,9 @@
     <string name="sign_in">登入</string>
     <string name="register">註冊</string>
     <string name="sign_in_via_webview">透過網頁登入</string>
+    <string name="sign_in_via_cookies">使用 Cookie 登入</string>
+    <string name="paste_identity_cookies">從剪貼簿匯入</string>
+    <string name="invalid_identity_cookies">請檢查兩項 Cookie 的值是否正確。</string>
     <string name="sign_in_first">請先登入</string>
     <string name="text_is_empty">文字是空的</string>
     <string name="waring">警告</string>

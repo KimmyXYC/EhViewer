@@ -24,6 +24,7 @@ import arrow.fx.coroutines.parZip
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.network.CookieCredentials
 import com.ehviewer.core.network.EhCookieStore
 import com.ehviewer.core.network.LoginCookies
 import com.ehviewer.core.util.logcat
@@ -281,9 +282,21 @@ object EhEngine {
         classifySiteFailure(failure)
     }
 
+    internal suspend fun signInWithCookies(credentials: CookieCredentials) {
+        EhCookieStore.importIdentity(credentials) { staged ->
+            HttpClient(ktorClient.engine) { configureCommon(redirect = false, cookieStorage = staged) }.use { client ->
+                client.prepareRequest(EhUrl.URL_FORUMS) {
+                    applyEhConfig(EhUrl.URL_FORUMS, "https://forums.e-hentai.org")
+                }.readForumProfileUrl()
+            }
+        }
+    }
+
     private suspend fun getForumProfileUrl() = ehRequest(EhUrl.URL_FORUMS, verbose = false) {
         allowReadTransportRetry()
-    }.executeSafely { response ->
+    }.readForumProfileUrl()
+
+    private suspend fun HttpStatement.readForumProfileUrl() = executeSafely { response ->
         val result = classifySiteHeaders(
             Url(EhUrl.URL_FORUMS).host,
             response.request.url,

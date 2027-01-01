@@ -25,6 +25,35 @@ private const val KEY_IGNEOUS = "igneous"
 private const val KEY_UTMP_NAME = "__utmp"
 private val authenticationCookies = setOf(KEY_IPB_MEMBER_ID, KEY_IPB_PASS_HASH, KEY_IGNEOUS)
 
+class CookieCredentials private constructor(val memberId: String, val passHash: String) {
+    companion object {
+        private val validId = Regex("[1-9][0-9]{0,19}")
+        private val validHash = Regex("[A-Za-z0-9._~-]{1,256}")
+
+        fun create(memberId: String, passHash: String): CookieCredentials? {
+            val id = memberId.trim()
+            val hash = passHash.trim()
+            if (!validId.matches(id) || !validHash.matches(hash)) return null
+            return CookieCredentials(id, hash)
+        }
+
+        fun parse(text: String): CookieCredentials? {
+            if (text.length > 16384) return null
+            val values = mutableMapOf<String, String>()
+            val header = text.trim().replaceFirst(Regex("(?i)^cookie\\s*:"), "")
+            for (entry in header.split(';', '\n', '\r')) {
+                val separator = entry.indexOfAny(charArrayOf('=', ':'))
+                if (separator < 0) continue
+                val name = entry.substring(0, separator).trim().lowercase()
+                if (name != KEY_IPB_MEMBER_ID && name != KEY_IPB_PASS_HASH) continue
+                val value = entry.substring(separator + 1).trim()
+                if (values.put(name, value)?.let { it != value } == true) return null
+            }
+            return create(values[KEY_IPB_MEMBER_ID] ?: return null, values[KEY_IPB_PASS_HASH] ?: return null)
+        }
+    }
+}
+
 open class WebViewCookieStorage internal constructor(private val manager: CookieManager) : CookiesStorage {
     private val mutations = Mutex()
     private val urlE = URLBuilder(URLProtocol.HTTPS, "e-hentai.org").build()
@@ -59,6 +88,41 @@ open class WebViewCookieStorage internal constructor(private val manager: Cookie
             url.protocol == URLProtocol.HTTPS &&
                 (url.host == urlE.host || url.host == forums.host) && cookie.name != KEY_UTMP_NAME
         }
+        installIdentity(writes)
+    }
+
+    suspend fun importIdentity(credentials: CookieCredentials, verify: suspend (LoginCookies) -> Unit) {
+        fun identity(url: Url, name: String, value: String) = url to Cookie(
+            name = name,
+            value = value,
+            domain = url.host,
+            path = "/",
+            maxAge = 31_536_000,
+            secure = true,
+            httpOnly = true,
+        )
+
+        val writes = listOf(urlE, urlEx).flatMap { url ->
+            listOf(
+                identity(url, KEY_IPB_MEMBER_ID, credentials.memberId),
+                identity(url, KEY_IPB_PASS_HASH, credentials.passHash),
+            )
+        }
+        // Verify in an isolated jar. Never publish response cookies or hold the WebView lock during I/O.
+        val staged = LoginCookies()
+        try {
+            for ((url, cookie) in writes) staged.addCookie(url, cookie)
+            verify(staged)
+        } finally {
+            staged.close()
+        }
+        mutate {
+            check(identityCookies() == IdentityCookies.Missing) { "Sign out before importing another session" }
+            installIdentity(writes)
+        }
+    }
+
+    private suspend fun installIdentity(writes: List<Pair<Url, Cookie>>) {
         val installedIdentity = mutableListOf<Pair<Url, Cookie>>()
         try {
             for ((url, cookie) in writes) {
