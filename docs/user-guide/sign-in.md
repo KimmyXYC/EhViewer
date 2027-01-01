@@ -6,6 +6,7 @@ EhViewer uses your forum account to authenticate supported gallery-site features
 
 - **Sign in** submits your username and password from the app form. With a saved identity, it first checks the existing forum session.
 - **Sign in via WebView** opens the forum sign-in page in the app, or checks the existing session first. Complete the forum form in that window. The app continues when the forum confirms the session and the required cookies are available.
+- **Sign in with cookies** accepts your own `ipb_member_id` and `ipb_pass_hash`. Enter both fields or select **Paste from clipboard** to import semicolon-separated or newline-separated pairs. Review and confirm. The app verifies your E-Hentai session before saving these two cookies for both gallery sites. If a saved or partial session exists, sign out first. Clear the clipboard after importing.
 - **Guest mode** opens E-Hentai for features available without an account. Account features such as remote favorites require sign-in.
 
 To switch accounts, open **Settings → EH**, select the account name, and confirm **Sign out**. If the initial sign-in screen shows **Sign out**, there is a saved or partial session that you can explicitly clear from that screen.

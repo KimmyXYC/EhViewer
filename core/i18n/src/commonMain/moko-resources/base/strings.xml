@@ -41,6 +41,9 @@
     <string name="sign_in">Sign in</string>
     <string name="register">Register</string>
     <string name="sign_in_via_webview">Sign in via WebView</string>
+    <string name="sign_in_via_cookies">Sign in with cookies</string>
+    <string name="paste_identity_cookies">Paste from clipboard</string>
+    <string name="invalid_identity_cookies">Check both cookie values.</string>
     <string name="sign_in_first">Please sign in first</string>
     <string name="text_is_empty">Text is empty</string>
     <string name="waring">Warning</string>

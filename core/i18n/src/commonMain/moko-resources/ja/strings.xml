@@ -29,6 +29,9 @@
     <string name="sign_in">ログイン</string>
     <string name="register">登録</string>
     <string name="sign_in_via_webview">ウェブでログイン</string>
+    <string name="sign_in_via_cookies">Cookie でログイン</string>
+    <string name="paste_identity_cookies">クリップボードから貼り付け</string>
+    <string name="invalid_identity_cookies">両方の Cookie の値を確認してください。</string>
     <string name="sign_in_first">ログインしてください</string>
     <string name="text_is_empty">テキストを入力してください</string>
     <string name="waring">警告</string>

@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.login
 
+import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -17,13 +18,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -45,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -58,7 +63,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.network.CookieCredentials
 import com.ehviewer.core.network.EhCookieStore
 import com.ehviewer.core.network.IdentityCookies
 import com.ehviewer.core.ui.util.LocalWindowSizeClass
@@ -98,6 +106,8 @@ fun AnimatedVisibilityScope.SignInScreen(navigator: DestinationsNavigator) = Scr
     var passwordHidden by rememberSaveable { mutableStateOf(true) }
     var signInJob by remember { mutableStateOf<Job?>(null) }
     var savedIdentity by remember { mutableStateOf(EhCookieStore.identityCookies()) }
+    val cookieFailure = stringResource(R.string.sign_in_failed)
+    var showCookieDialog by remember { mutableStateOf(false) }
 
     fun signIn() {
         if (signInJob?.isActive == true) return
@@ -158,8 +168,19 @@ fun AnimatedVisibilityScope.SignInScreen(navigator: DestinationsNavigator) = Scr
     }
 
     @Composable
-    fun SavedSessionSignOut() {
-        if (savedIdentity == IdentityCookies.Missing) return
+    fun SessionAction() {
+        if (savedIdentity == IdentityCookies.Missing) {
+            TextButton(
+                enabled = !isProgressIndicatorVisible,
+                onClick = {
+                    focusManager.clearFocus()
+                    showCookieDialog = true
+                },
+            ) {
+                Text(stringResource(R.string.sign_in_via_cookies))
+            }
+            return
+        }
         TextButton(
             enabled = !isProgressIndicatorVisible,
             onClick = {
@@ -215,6 +236,34 @@ fun AnimatedVisibilityScope.SignInScreen(navigator: DestinationsNavigator) = Scr
         )
     }
 
+    if (showCookieDialog) {
+        CookieSignInDialog(
+            onDismiss = { showCookieDialog = false },
+            onSubmit = { credentials ->
+                if (signInJob?.isActive == true) return@CookieSignInDialog
+                showCookieDialog = false
+                isProgressIndicatorVisible = true
+                signInJob = launchIO {
+                    try {
+                        runSuspendCatching {
+                            changeSession {
+                                EhEngine.signInWithCookies(credentials)
+                                postLogin()
+                            }
+                        }.onFailure {
+                            savedIdentity = EhCookieStore.identityCookies()
+                            val detail = it.displayString()
+                            val message = if (detail == cookieFailure) cookieFailure else "$cookieFailure: $detail"
+                            withUIContext { snackbar(message) }
+                        }
+                    } finally {
+                        isProgressIndicatorVisible = false
+                    }
+                }
+            },
+        )
+    }
+
     Box(contentAlignment = Alignment.Center) {
         when {
             !windowSizeClass.isExpanded -> {
@@ -228,7 +277,7 @@ fun AnimatedVisibilityScope.SignInScreen(navigator: DestinationsNavigator) = Scr
                         modifier = Modifier.padding(dimensionResource(id = com.hippo.ehviewer.R.dimen.keyline_margin)),
                     )
                     UsernameAndPasswordTextField()
-                    SavedSessionSignOut()
+                    SessionAction()
                     Text(
                         text = stringResource(id = R.string.app_waring),
                         modifier = Modifier.widthIn(max = dimensionResource(id = com.hippo.ehviewer.R.dimen.single_max_width)).padding(top = 24.dp),
@@ -324,7 +373,7 @@ fun AnimatedVisibilityScope.SignInScreen(navigator: DestinationsNavigator) = Scr
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         UsernameAndPasswordTextField()
-                        SavedSessionSignOut()
+                        SessionAction()
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.Center) {
                             Button(
@@ -386,4 +435,62 @@ fun AnimatedVisibilityScope.SignInScreen(navigator: DestinationsNavigator) = Scr
             CircularWavyProgressIndicator()
         }
     }
+}
+
+@Composable
+private fun CookieSignInDialog(onDismiss: () -> Unit, onSubmit: (CookieCredentials) -> Unit) {
+    val context = LocalContext.current
+    // Keep credentials out of saved instance state.
+    val memberId = remember { TextFieldState() }
+    val passHash = remember { TextFieldState() }
+    var invalid by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = { Text(stringResource(R.string.sign_in_via_cookies)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    state = memberId,
+                    label = { Text("ipb_member_id") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                )
+                OutlinedSecureTextField(
+                    state = passHash,
+                    label = { Text("ipb_pass_hash") },
+                    textObfuscationMode = TextObfuscationMode.Hidden,
+                )
+                TextButton(
+                    onClick = {
+                        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+                        val credentials = CookieCredentials.parse(text?.toString().orEmpty())
+                        invalid = credentials == null
+                        if (credentials != null) {
+                            memberId.setTextAndPlaceCursorAtEnd(credentials.memberId)
+                            passHash.setTextAndPlaceCursorAtEnd(credentials.passHash)
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.paste_identity_cookies))
+                }
+                if (invalid) Text(stringResource(R.string.invalid_identity_cookies), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val credentials = CookieCredentials.create(memberId.text.toString(), passHash.text.toString())
+                    if (credentials == null) invalid = true else onSubmit(credentials)
+                },
+            ) {
+                Text(stringResource(R.string.sign_in))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
 }

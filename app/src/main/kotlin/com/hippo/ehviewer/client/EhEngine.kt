@@ -24,6 +24,7 @@ import arrow.fx.coroutines.parZip
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.network.CookieCredentials
 import com.ehviewer.core.network.EhCookieStore
 import com.ehviewer.core.network.LoginCookies
 import com.ehviewer.core.util.logcat
@@ -279,6 +280,36 @@ object EhEngine {
         }
     } catch (failure: Exception) {
         classifySiteFailure(failure)
+    }
+
+    internal suspend fun signInWithCookies(credentials: CookieCredentials) {
+        EhCookieStore.importIdentity(credentials) { staged ->
+            HttpClient(ktorClient.engine) { configureCommon(redirect = false, cookieStorage = staged) }.use { client ->
+                client.prepareRequest(EhUrl.URL_UCONFIG_E) {
+                    applyEhConfig(EhUrl.REFERER_E, null)
+                    allowReadTransportRetry()
+                }.executeSafely { response ->
+                    when (
+                        classifySiteHeaders(
+                            EhUrl.DOMAIN_E,
+                            response.request.url,
+                            response.status.value,
+                            response.headers["cf-mitigated"] == "challenge",
+                            response.contentType(),
+                        )
+                    ) {
+                        SiteAccess.Unverified -> Unit
+                        SiteAccess.ChallengeRequired -> throw CloudflareBypassException()
+                        SiteAccess.TransientFailure -> response.status.ensureSuccess()
+                        else -> throw NotLoggedInException()
+                    }
+                    httpContentPool.useInstance { buffer ->
+                        response.bodyAsChannel().readBoundedHtml(buffer)
+                        if (UserConfigParser.parse(buffer).isEmpty()) throw NotLoggedInException()
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun getForumProfileUrl() = ehRequest(EhUrl.URL_FORUMS, verbose = false) {
