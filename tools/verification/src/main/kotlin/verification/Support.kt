@@ -13,7 +13,7 @@ import kotlin.io.path.readText
 
 val root: Path = Path.of("").toAbsolutePath().normalize()
 val abis = linkedMapOf("arm64-v8a" to 183, "armeabi-v7a" to 40, "x86_64" to 62)
-const val CERTIFICATE = "5d91dff13b6489a9cfadbb197b3e795eefc8c39f849c4543f32c160720fb40a6"
+const val CERTIFICATE = "e685d99cd47b4b8928facc6a14b150b103e9d72cc1e35c80459019587f810abd"
 
 @Suppress("UNCHECKED_CAST")
 fun Any?.obj(): Map<String, Any?> = this as? Map<String, Any?> ?: error("Expected JSON object")
